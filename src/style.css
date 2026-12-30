@@ -105,7 +105,7 @@ body{background:#243e30}
  .game-bottom{bottom:10px;left:8px;right:8px}
  .game-controls{display:none}.toolbelt{gap:3px;padding:4px}.tool-slot{width:clamp(31px,10vw,42px);height:clamp(31px,10vw,42px)}.slot-num{font-size:8px}
  .game-actions{bottom:77px;right:2px}.toolbelt-label{font-size:11px;padding:2px 8px;margin-bottom:3px}
- .game-shell .touch-controls{display:flex;position:absolute;left:16px;right:16px;bottom:max(78px,calc(env(safe-area-inset-bottom) + 64px));align-items:end;justify-content:space-between;pointer-events:none}
+ .game-shell .touch-controls{display:flex;position:absolute;left:16px;right:16px;bottom:max(78px,calc(env(safe-area-inset-bottom) + 64px));align-items:end;justify-content:flex-start;gap:12px;pointer-events:none}
  .game-shell .touch-controls>*{pointer-events:auto;touch-action:none;border-radius:50%;width:54px;height:54px;border:2px solid #ab8555;background:#302a35dd;color:#f5d395;box-shadow:0 3px #31232a}
  .game-shell .touch-controls .joystick{--stick-x:0px;--stick-y:0px;position:relative;display:grid;place-items:center;width:clamp(82px,23vw,100px);height:clamp(82px,23vw,100px);flex:none;overflow:hidden;background:radial-gradient(circle,#34313a 0 34%,#282833 35% 68%,#211f2a 69%);border-color:#b18a57;box-shadow:0 4px #31232a,inset 0 0 0 3px #68503e,inset 0 0 0 5px #302a35}
  .game-shell .touch-controls .joystick-knob{position:absolute;left:50%;top:50%;width:38px;height:38px;border:2px solid #d1a96c;border-radius:50%;background:#614a39;box-shadow:inset 0 0 0 2px #806044,0 2px #211d24;transform:translate(calc(-50% + var(--stick-x)),calc(-50% + var(--stick-y)));pointer-events:none}
