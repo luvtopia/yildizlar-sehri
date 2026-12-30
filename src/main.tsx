@@ -104,13 +104,30 @@ function App(){
   ch.subscribe(status=>{
    if(status==='SUBSCRIBED'){
     setConnection('connected')
-    void track(motion.current.position).then(refreshPresence).catch(()=>{if(alive)setConnection('error')})
+    void track(motion.current.position).then(()=>{
+     refreshPresence()
+     void ch.send({type:'broadcast',event:'presence-request',payload:{identity,scene:sceneRef.current,...motion.current.position,outfit}})
+    }).catch(()=>{if(alive)setConnection('error')})
    }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
     if(alive){setConnection('error');setOnline(false);motion.current.remote=[]}
    }
   })
-  return()=>{alive=false;void supabase!.removeChannel(ch);motion.current.remote=[];setOnline(false)}
- },[identity,outfit,room])
+  const presenceHeartbeat=window.setInterval(()=>{
+   if(alive)void track(motion.current.position).catch(()=>{if(alive)setConnection('error')})
+  },2000)
+  ch.on('broadcast',{event:'presence-request'},({payload})=>{
+   if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){
+    void ch.send({type:'broadcast',event:'move',payload:{identity,scene:sceneRef.current,...motion.current.position,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing}})
+    void track(motion.current.position)
+   }
+  })
+  return()=>{alive=false;window.clearInterval(presenceHeartbeat);void supabase!.removeChannel(ch);motion.current.remote=[];setOnline(false)}
+ },[identity])
+  useEffect(()=>{
+   if(!channel.current||!identity)return
+   void channel.current.track({identity,...motion.current.position,outfit,scene:sceneRef.current,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing})
+   void channel.current.send({type:'broadcast',event:'move',payload:{identity,scene:sceneRef.current,...motion.current.position,outfit,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing}})
+  },[outfit,room,identity])
  useEffect(()=>{entries('chat').then(setMessages).catch(()=>notify('Could not load chat'));if(identity)entries('player:settings').then(a=>{const e=a.find(x=>x.author===identity);if(e){setOutfit(String(e.data.outfit));writeLocal('outfit:'+identity,e.data.outfit)}}).catch(()=>notify('Could not load outfit'))},[identity])
  const send=async()=>{if(!message.trim())return;try{const e=await saveEntry('chat',identity,{text:message.trim().slice(0,300)});setMessages(m=>[e,...m]);motion.current.bubble=message.trim();if(bubbleTimer.current)clearTimeout(bubbleTimer.current);bubbleTimer.current=setTimeout(()=>{motion.current.bubble=''},5000);void channel.current?.send({type:'broadcast',event:'speech',payload:{identity,scene:sceneRef.current,text:message.trim()}});setMessage('');notify('Message sent')}catch{notify('Could not send message')}}
  const changeEmote=(v:string)=>{setEmote(v);void channel.current?.send({type:'broadcast',event:'emote',payload:{identity,scene:sceneRef.current,emote:v}});setTimeout(()=>setEmote(''),2500)}
