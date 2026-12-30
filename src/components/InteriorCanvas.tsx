@@ -45,7 +45,7 @@ export function InteriorCanvas({id,motion,onExit,onActivity,identity,notify}:{id
   let alive=true
   const load=()=>{void Promise.all(gardenSeasons.map(s=>entries('garden:'+s))).then(rows=>{
    if(alive)garden.current=rows.flat().sort((a,b)=>b.created_at.localeCompare(a.created_at))
-  }).catch(()=>{})}
+  }).catch(()=>{if(alive)gardenSettings.current.notify('Could not load garden')})}
   load();window.addEventListener('town-update',load)
   return()=>{alive=false;window.removeEventListener('town-update',load)}
  },[id])

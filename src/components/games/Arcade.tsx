@@ -68,7 +68,7 @@ export function Solo({identity,notify,game}:Props&{game:string}){
  const [size,setSize]=useState(3),[tiles,setTiles]=useState<number[]>(()=>[1,2,3,4,5,6,7,0,8])
  const snake=useRef<number[]>([210,209,208]),dir=useRef(1),pending=useRef(1),food=useRef(115)
  const [snakeFrame,setSnakeFrame]=useState(0)
- const refresh=()=>{entries('arcade_scores').then(e=>setScores(e.filter(x=>x.data.game===game).sort((a,b)=>Number(b.data.score)-Number(a.data.score)).slice(0,10))).catch(()=>{})}
+ const refresh=()=>{entries('arcade_scores').then(e=>setScores(e.filter(x=>x.data.game===game).sort((a,b)=>Number(b.data.score)-Number(a.data.score)).slice(0,10))).catch(()=>notify('Could not load scores'))}
  useEffect(refresh,[game])
  const finish=async(n:number)=>{setRunning(false);setEnded(true);try{await saveEntry('arcade_scores',identity,{game,score:n});refresh();notify('Score saved')}catch{notify('Could not save score')}}
  useEffect(()=>{

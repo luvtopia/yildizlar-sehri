@@ -4,8 +4,8 @@ import {InteriorCanvas} from './components/InteriorCanvas'
 import React,{useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {TownCanvas,type Motion} from './components/TownCanvas'
-import {places,phase,nearbyDoor,doorPoint} from './engine/world'
-import {supabase,readLocal,writeLocal,entries,saveEntry,updateEntry,loginPlayer,tables,type Entry,type PlayerSession} from './lib/supabase'
+import {places,phase,nearbyDoor,doorPoint,type Point} from './engine/world'
+import {supabase,connectionMode,readLocal,writeLocal,entries,saveEntry,updateEntry,loginPlayer,tables,type Entry,type PlayerSession} from './lib/supabase'
 import {Location} from './components/locations/Location'
 import {PlayerProvider,MusicHud} from './components/CafePlayer'
 import './style.css'
@@ -24,11 +24,30 @@ function App(){
  const [panel,setPanel]=useState<string|null>(null),[chat,setChat]=useState(false),[wardrobe,setWardrobe]=useState(false)
  const [outfit,setOutfit]=useState(()=>readLocal('outfit:'+identity,'Hoodie')),[emote,setEmote]=useState(''),[online,setOnline]=useState(false)
  const [messages,setMessages]=useState<Entry[]>([]),[message,setMessage]=useState(''),[unread,setUnread]=useState(0),[clock,setClock]=useState(()=>Date.now()/1000),[notice,setNotice]=useState('')
+ const [connection,setConnection]=useState<'local'|'misconfigured'|'connecting'|'connected'|'error'>(()=>connectionMode==='remote'?'connecting':connectionMode)
  const motion=useRef<Motion>({position:identity==='alinur'?{x:10,y:26.5}:{x:16,y:26.5},keys:new Set(),joystick:{x:0,y:0},remote:[],identity,emote:'',look:outfit,remoteLook:'Hoodie',bubble:'',remoteBubble:'',remoteEmote:'',follow:true,paused:false})
  const channel=useRef<ReturnType<NonNullable<typeof supabase>['channel']>|null>(null)
+ const joystickRef=useRef<HTMLDivElement>(null)
  const bubbleTimer=useRef<ReturnType<typeof setTimeout>|null>(null),remoteTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const chatRef=useRef(chat);chatRef.current=chat
  const notify=(s:string)=>{setNotice(s);window.setTimeout(()=>setNotice(''),2600)}
+ const setJoystick=(e:React.PointerEvent<HTMLDivElement>)=>{
+  const el=joystickRef.current
+  if(!el)return
+  const rect=el.getBoundingClientRect(),radius=Math.max(1,rect.width/2-20)
+  const dx=e.clientX-(rect.left+rect.width/2),dy=e.clientY-(rect.top+rect.height/2)
+  const distance=Math.hypot(dx,dy),scale=distance>radius?radius/distance:1
+  const x=dx*scale,y=dy*scale,magnitude=Math.hypot(x,y)/radius
+  const deadZone=.12,adjusted=magnitude<=deadZone?0:(magnitude-deadZone)/(1-deadZone)
+  motion.current.joystick=adjusted?{x:x/radius*adjusted,y:y/radius*adjusted}:{x:0,y:0}
+  el.style.setProperty('--stick-x',`${x}px`)
+  el.style.setProperty('--stick-y',`${y}px`)
+ }
+ const releaseJoystick=()=>{
+  motion.current.joystick={x:0,y:0}
+  joystickRef.current?.style.setProperty('--stick-x','0px')
+  joystickRef.current?.style.setProperty('--stick-y','0px')
+ }
  const open=(id:string)=>{if(id==='fountain'){notify('A wish rises from the fountain ✨');return}setPanel(id);setWardrobe(false)}
  useEffect(()=>{motion.current.paused=!!panel||wardrobe||mapOpen||transition||!identity;motion.current.emote=emote;motion.current.look=outfit;if(motion.current.paused)motion.current.keys.clear()},[panel,wardrobe,mapOpen,transition,identity,emote,outfit])
  useEffect(()=>{
@@ -48,14 +67,33 @@ function App(){
  useEffect(()=>{
   motion.current.identity=identity
   if(!supabase||!identity)return
+  setConnection('connecting')
   const ch=supabase.channel('star-town',{config:{presence:{key:identity}}});channel.current=ch
-  let lastSitting=!!motion.current.sitting,lastDancing=!!motion.current.dancing
+  let lastPresence=0,lastSitting=!!motion.current.sitting,lastDancing=!!motion.current.dancing,alive=true
+  const refreshPresence=()=>{
+   const state=ch.presenceState<{identity:string;x:number;y:number;outfit:string;scene?:string;sitting?:boolean;dancing?:boolean}>()
+   const others=Object.values(state).flat().filter(v=>v.identity!==identity&&(v.scene||'town')===sceneRef.current)
+   setOnline(others.length>0)
+   motion.current.remote=others.map(v=>({x:v.x,y:v.y}))
+   motion.current.remoteLook=others[0]?.outfit||'Hoodie'
+   motion.current.remoteSitting=!!others[0]?.sitting
+   motion.current.remoteDancing=!!others[0]?.dancing
+  }
+  const track=async(p:Point)=>{
+   const result=await ch.track({identity,...p,outfit,scene:sceneRef.current,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing})
+   if(alive&&result!=='ok')setConnection('error')
+  }
   motion.current.onMove=p=>{const sitting=!!motion.current.sitting
    const dancing=!!motion.current.dancing
    void ch.send({type:'broadcast',event:'move',payload:{identity,scene:sceneRef.current,...p,sitting,dancing}})
-   if(sitting!==lastSitting||dancing!==lastDancing){lastSitting=sitting;lastDancing=dancing;void ch.track({identity,...p,outfit,scene:sceneRef.current,sitting,dancing})}
+   if(sitting!==lastSitting||dancing!==lastDancing||Date.now()-lastPresence>1000){
+    lastSitting=sitting;lastDancing=dancing;lastPresence=Date.now()
+    void track(p).catch(()=>{if(alive)setConnection('error')})
+   }
   }
-  ch.on('presence',{event:'sync'},()=>{const state=ch.presenceState<{identity:string;x:number;y:number;outfit:string;scene?:string;sitting?:boolean;dancing?:boolean}>();const others=Object.values(state).flat().filter(v=>v.identity!==identity&&(v.scene||'town')===sceneRef.current);setOnline(others.length>0);motion.current.remote=others.map(v=>({x:v.x,y:v.y}));motion.current.remoteLook=others[0]?.outfit||'Hoodie';motion.current.remoteSitting=!!others[0]?.sitting;motion.current.remoteDancing=!!others[0]?.dancing})
+  ch.on('presence',{event:'sync'},refreshPresence)
+   .on('presence',{event:'join'},refreshPresence)
+   .on('presence',{event:'leave'},refreshPresence)
    .on('broadcast',{event:'move'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remote=[{x:payload.x,y:payload.y}];motion.current.remoteSitting=!!payload.sitting;motion.current.remoteDancing=!!payload.dancing}})
    .on('broadcast',{event:'emote'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteEmote=payload.emote;setTimeout(()=>{motion.current.remoteEmote=''},2500)}})
    .on('broadcast',{event:'speech'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteBubble=payload.text;if(remoteTimer.current)clearTimeout(remoteTimer.current);remoteTimer.current=setTimeout(()=>{motion.current.remoteBubble=''},5000)}})
@@ -63,10 +101,17 @@ function App(){
    const e=row as Entry;if(table==='chat_messages'&&eventType==='INSERT'&&e.author!==identity){setMessages(m=>[e,...m]);if(!chatRef.current)setUnread(n=>n+1)}
    window.dispatchEvent(new Event('town-update'))
   }))
-  ch   .subscribe(status=>{if(status==='SUBSCRIBED')void ch.track({identity,...motion.current.position,outfit,scene:sceneRef.current,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing})})
-  return()=>{void supabase!.removeChannel(ch);motion.current.remote=[];setOnline(false)}
+  ch.subscribe(status=>{
+   if(status==='SUBSCRIBED'){
+    setConnection('connected')
+    void track(motion.current.position).then(refreshPresence).catch(()=>{if(alive)setConnection('error')})
+   }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
+    if(alive){setConnection('error');setOnline(false);motion.current.remote=[]}
+   }
+  })
+  return()=>{alive=false;void supabase!.removeChannel(ch);motion.current.remote=[];setOnline(false)}
  },[identity,outfit,room])
- useEffect(()=>{entries('chat').then(setMessages).catch(()=>{});if(identity)entries('player:settings').then(a=>{const e=a.find(x=>x.author===identity);if(e){setOutfit(String(e.data.outfit));writeLocal('outfit:'+identity,e.data.outfit)}}).catch(()=>{})},[identity])
+ useEffect(()=>{entries('chat').then(setMessages).catch(()=>notify('Could not load chat'));if(identity)entries('player:settings').then(a=>{const e=a.find(x=>x.author===identity);if(e){setOutfit(String(e.data.outfit));writeLocal('outfit:'+identity,e.data.outfit)}}).catch(()=>notify('Could not load outfit'))},[identity])
  const send=async()=>{if(!message.trim())return;try{const e=await saveEntry('chat',identity,{text:message.trim().slice(0,300)});setMessages(m=>[e,...m]);motion.current.bubble=message.trim();if(bubbleTimer.current)clearTimeout(bubbleTimer.current);bubbleTimer.current=setTimeout(()=>{motion.current.bubble=''},5000);void channel.current?.send({type:'broadcast',event:'speech',payload:{identity,scene:sceneRef.current,text:message.trim()}});setMessage('');notify('Message sent')}catch{notify('Could not send message')}}
  const changeEmote=(v:string)=>{setEmote(v);void channel.current?.send({type:'broadcast',event:'emote',payload:{identity,scene:sceneRef.current,emote:v}});setTimeout(()=>setEmote(''),2500)}
  const selectIdentity=async(v:'alinur'|'nailee')=>{
@@ -106,7 +151,7 @@ function App(){
  },[])
  const ph=phase(clock)
  if(!identity)return <div className="game-shell login-scene"><main className="world game-world"><TownCanvas motion={motion} onEnter={()=>{}}/></main><div className="scene-vignette"/><div className="game-login-wrap"><div className="game-login pixel-frame"><div className="login-star"><HudIcon name="star"/></div><p className="eyebrow">Star Town</p><h1>Yıldızlar Şehri</h1>
-  {!loginChoice?<><p>Choose your character to enter the town.</p><div className="login-choices">{(['alinur','nailee'] as const).map(v=><button key={v} onClick={()=>{setLoginChoice(v);setLoginError('')}}><HudIcon name="portrait" identity={v}/>{v}</button>)}</div></>:<form className="login-form" onSubmit={e=>{e.preventDefault();void selectIdentity(loginChoice)}}><p><b>{loginChoice}</b> giriş ekranı</p><label htmlFor="game-password">Password</label><input id="game-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required/><button disabled={loginLoading} type="submit">{loginLoading?'Signing in…':'Enter town'}</button>{loginError&&<small className="login-error">{loginError}</small>}<button type="button" className="login-back" onClick={()=>{setLoginChoice(null);setPassword('');setLoginError('')}}>Back</button></form>}
+  {!loginChoice?<><p>Choose your character to enter the town.</p><div className="login-choices">{(['alinur','nailee'] as const).map(v=><button key={v} onClick={()=>{setLoginChoice(v);setLoginError('')}}><HudIcon name="portrait" identity={v}/>{v}</button>)}</div></>:<form className="login-form" onSubmit={e=>{e.preventDefault();void selectIdentity(loginChoice)}}><p>Sign in as <b>{loginChoice}</b></p><label htmlFor="game-password">Password</label><input id="game-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required/><button disabled={loginLoading} type="submit">{loginLoading?'Signing in…':'Enter town'}</button>{loginError&&<small className="login-error">{loginError}</small>}<button type="button" className="login-back" onClick={()=>{setLoginChoice(null);setPassword('');setLoginError('')}}>Back</button></form>}
  </div></div></div>
  return <PlayerProvider identity={identity} notify={notify}><div className="game-shell">
   <main className="world game-world">{room?<InteriorCanvas id={room} motion={motion} identity={identity} notify={notify} onExit={exitRoom} onActivity={game=>{if(game)setArcadeGame(game);open(room)}}/>:<TownCanvas motion={motion} onEnter={enterRoom}/>}</main>
@@ -116,7 +161,7 @@ function App(){
    <div className="game-left"><div className="game-title pixel-frame"><div className="title-star"><HudIcon name="star"/></div><div><strong>Yıldızlar Şehri</strong><small>Star Town</small></div></div>
    <div className="area-tag pixel-frame"><span>◆</span> {room?places.find(p=>p.id===room)?.name:"Town Square"}</div></div>
    <div className="game-right">
-    <div className="game-clock pixel-frame"><span className="phase-icon"><HudIcon name={ph.label==='Day'?'sun':'moon'}/></span><div><strong>{ph.label}</strong><small>{supabase?(online?'Together online':'Town online'):'Local preview'}</small></div>
+    <div className="game-clock pixel-frame"><span className="phase-icon"><HudIcon name={ph.label==='Day'?'sun':'moon'}/></span><div><strong>{ph.label}</strong><small>{connection==='local'?'Local preview':connection==='misconfigured'?'Supabase setup incomplete':connection==='connecting'?'Connecting…':connection==='error'?'Supabase unavailable':online?'Partner online':'Connected · waiting for partner'}</small></div>
      <button className="portrait" aria-label="Open character menu" onClick={()=>setProfileMenu(!profileMenu)}><HudIcon name="portrait" identity={identity}/></button>
     </div>
     {profileMenu&&<div className="profile-menu game-menu pixel-frame"><button onClick={logout}>Logout</button></div>}
@@ -135,7 +180,7 @@ function App(){
     </div>
    </div>
   </div>
-  <div className="touch-controls"><div className="joystick" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(!e.currentTarget.hasPointerCapture(e.pointerId))return;const r=e.currentTarget.getBoundingClientRect();motion.current.joystick={x:Math.max(-1,Math.min(1,(e.clientX-r.left-r.width/2)/30)),y:Math.max(-1,Math.min(1,(e.clientY-r.top-r.height/2)/30))}}} onPointerUp={()=>motion.current.joystick={x:0,y:0}} onPointerCancel={()=>motion.current.joystick={x:0,y:0}}>✥</div><button onClick={()=>window.dispatchEvent(new Event('town-interact'))}>E</button></div>
+  <div className="touch-controls"><div ref={joystickRef} className="joystick" role="application" aria-label="Movement joystick" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setJoystick(e)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setJoystick(e)}} onPointerUp={releaseJoystick} onPointerCancel={releaseJoystick} onLostPointerCapture={releaseJoystick}><span className="joystick-knob"/></div><button aria-label="Interact" onClick={()=>window.dispatchEvent(new Event('town-interact'))}>E</button></div>
   {mapOpen&&<div className="overlay" onMouseDown={()=>setMapOpen(false)}><div className="modal map-modal" role="dialog" aria-label="Town map" onMouseDown={e=>e.stopPropagation()}><button className="close" onClick={()=>setMapOpen(false)}>×</button><p className="eyebrow">Explore</p><h2>Town map</h2><GameMap motion={motion} large/></div></div>}
   {transition&&<div className="scene-transition"><div className="transition-star">✦</div></div>}
   {panel&&<Location id={panel} game={arcadeGame} identity={identity} close={()=>setPanel(null)} notify={notify}/>}

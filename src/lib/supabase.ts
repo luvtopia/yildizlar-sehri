@@ -1,6 +1,7 @@
 import {createClient} from '@supabase/supabase-js'
 const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_ANON_KEY
-export const supabase=url&&key?createClient(url,key):null
+export const connectionMode:'remote'|'local'|'misconfigured'=url&&key?'remote':url||key?'misconfigured':'local'
+export const supabase=connectionMode==='remote'?createClient(url,key):null
 export type Entry={id:string;kind:string;author:string;data:Record<string,any>;created_at:string}
 export type PlayerSession={username:string;outfit:string}
 export const tables=['chat_messages','garden_items','post_letters','arcade_scores','library_notes','discovered_constellations','cafe_tracks','player_settings'] as const

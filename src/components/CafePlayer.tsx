@@ -20,8 +20,8 @@ export function PlayerProvider({identity,notify,children}:{identity:string;notif
  const accept=(s:Playback)=>{if(s&&s.version>current.current.version){current.current=s;setState(s)}}
  useEffect(()=>{
   let alive=true
-  const load=()=>{void entries('cafe:tracks').then(t=>{if(alive)setTracks(t)}).catch(()=>{})
-   void entries('cafe:playback').then(t=>{if(alive&&t[0])accept(t[0].data as Playback)}).catch(()=>{})}
+  const load=()=>{void entries('cafe:tracks').then(t=>{if(alive)setTracks(t)}).catch(()=>{if(alive)notice.current('Could not load café tracks')})
+   void entries('cafe:playback').then(t=>{if(alive&&t[0])accept(t[0].data as Playback)}).catch(()=>{if(alive)notice.current('Could not load café playback')})}
   load();window.addEventListener('town-update',load)
   if(supabase&&identity){
    const ch=supabase.channel('town-cafe-player');channel.current=ch
