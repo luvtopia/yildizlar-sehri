@@ -1,0 +1,1 @@
+export const constellations = ['Orion','Cassiopeia','Lyra','Ursa Major','Cygnus','Andromeda','Pegasus','Aquila']
