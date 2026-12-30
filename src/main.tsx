@@ -67,51 +67,87 @@ function App(){
  useEffect(()=>{
   motion.current.identity=identity
   if(!supabase||!identity)return
+  let ch:ReturnType<NonNullable<typeof supabase>['channel']>|null=null
+  let reconnectTimer:number|null=null,retry=0,lastPresence=0
+  let lastSitting=!!motion.current.sitting,lastDancing=!!motion.current.dancing,alive=true,subscribed=false
   setConnection('connecting')
-  const ch=supabase.channel('star-town',{config:{presence:{key:identity}}});channel.current=ch
-  let lastPresence=0,lastSitting=!!motion.current.sitting,lastDancing=!!motion.current.dancing,alive=true
   const refreshPresence=()=>{
+   if(!ch)return
    const state=ch.presenceState<{identity:string;x:number;y:number;outfit:string;scene?:string;sitting?:boolean;dancing?:boolean}>()
    const others=Object.values(state).flat().filter(v=>v.identity!==identity&&(v.scene||'town')===sceneRef.current)
    setOnline(others.length>0)
-   motion.current.remote=others.map(v=>({x:v.x,y:v.y}))
+   motion.current.remote=others.length>0?others.map(v=>({x:v.x,y:v.y})):[]
    motion.current.remoteLook=others[0]?.outfit||'Hoodie'
    motion.current.remoteSitting=!!others[0]?.sitting
    motion.current.remoteDancing=!!others[0]?.dancing
   }
   const track=async(p:Point)=>{
+   if(!ch||!subscribed)return
    const result=await ch.track({identity,...p,outfit,scene:sceneRef.current,sitting:!!motion.current.sitting,dancing:!!motion.current.dancing})
    if(alive&&result!=='ok')setConnection('error')
   }
-  motion.current.onMove=p=>{const sitting=!!motion.current.sitting
-   const dancing=!!motion.current.dancing
-   void ch.send({type:'broadcast',event:'move',payload:{identity,scene:sceneRef.current,...p,sitting,dancing}})
-   if(sitting!==lastSitting||dancing!==lastDancing||Date.now()-lastPresence>1000){
-    lastSitting=sitting;lastDancing=dancing;lastPresence=Date.now()
-    void track(p).catch(()=>{if(alive)setConnection('error')})
-   }
+  const scheduleReconnect=()=>{
+   if(!alive||reconnectTimer!==null)return
+   setConnection('connecting')
+   setOnline(false)
+   motion.current.remote=[]
+   const delay=Math.min(8000,750*Math.pow(2,retry++))
+   reconnectTimer=window.setTimeout(async()=>{
+    reconnectTimer=null
+    if(!alive)return
+    if(ch){const old=ch;ch=null;channel.current=null;await supabase!.removeChannel(old)}
+    setupChannel()
+   },delay)
   }
-  ch.on('presence',{event:'sync'},refreshPresence)
-   .on('presence',{event:'join'},refreshPresence)
-   .on('presence',{event:'leave'},refreshPresence)
-   .on('broadcast',{event:'move'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remote=[{x:payload.x,y:payload.y}];motion.current.remoteSitting=!!payload.sitting;motion.current.remoteDancing=!!payload.dancing}})
-   .on('broadcast',{event:'emote'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteEmote=payload.emote;setTimeout(()=>{motion.current.remoteEmote=''},2500)}})
-   .on('broadcast',{event:'speech'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteBubble=payload.text;if(remoteTimer.current)clearTimeout(remoteTimer.current);remoteTimer.current=setTimeout(()=>{motion.current.remoteBubble=''},5000)}})
-  tables.forEach(table=>ch.on('postgres_changes',{event:'*',schema:'public',table},({new:row,eventType})=>{
-   const e=row as Entry;if(table==='chat_messages'&&eventType==='INSERT'&&e.author!==identity){setMessages(m=>[e,...m]);if(!chatRef.current)setUnread(n=>n+1)}
-   window.dispatchEvent(new Event('town-update'))
-  }))
-  ch.subscribe(status=>{
-   if(status==='SUBSCRIBED'){
-    setConnection('connected')
-    void track(motion.current.position).then(refreshPresence).catch(()=>{if(alive)setConnection('error')})
-   }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){
-    if(alive){setConnection('connecting');setOnline(false);motion.current.remote=[]}
-   }else if(status==='CLOSED'){
-    if(alive){setConnection('error');setOnline(false);motion.current.remote=[]}
+  const setupChannel=()=>{
+   if(!alive)return
+   setConnection('connecting')
+   ch=supabase!.channel('star-town',{config:{presence:{key:identity},broadcast:{ack:true}}});channel.current=ch
+   motion.current.onMove=p=>{const sitting=!!motion.current.sitting
+    const dancing=!!motion.current.dancing
+    if(!ch||!subscribed)return
+    void ch.send({type:'broadcast',event:'move',payload:{identity,scene:sceneRef.current,...p,sitting,dancing}})
+    if(sitting!==lastSitting||dancing!==lastDancing||Date.now()-lastPresence>1000){
+     lastSitting=sitting;lastDancing=dancing;lastPresence=Date.now()
+     void track(p).catch(()=>{if(alive)setConnection('error')})
+    }
    }
-  })
-  return()=>{alive=false;void supabase!.removeChannel(ch);motion.current.remote=[];setOnline(false)}
+   ch.on('presence',{event:'sync'},refreshPresence)
+    .on('presence',{event:'join'},refreshPresence)
+    .on('presence',{event:'leave'},refreshPresence)
+    .on('broadcast',{event:'move'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remote=[{x:payload.x,y:payload.y}];motion.current.remoteSitting=!!payload.sitting;motion.current.remoteDancing=!!payload.dancing}})
+    .on('broadcast',{event:'emote'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteEmote=payload.emote;setTimeout(()=>{motion.current.remoteEmote=''},2500)}})
+    .on('broadcast',{event:'speech'},({payload})=>{if(payload.identity!==identity&&(payload.scene||'town')===sceneRef.current){motion.current.remoteBubble=payload.text;if(remoteTimer.current)clearTimeout(remoteTimer.current);remoteTimer.current=setTimeout(()=>{motion.current.remoteBubble=''},5000)}})
+   tables.forEach(table=>ch!.on('postgres_changes',{event:'*',schema:'public',table},({new:row,eventType})=>{
+    const e=row as Entry;if(table==='chat_messages'&&eventType==='INSERT'&&e.author!==identity){setMessages(m=>[e,...m]);if(!chatRef.current)setUnread(n=>n+1)}
+    window.dispatchEvent(new Event('town-update'))
+   }))
+   const thisChannel=ch
+   thisChannel.subscribe(status=>{
+    if(!alive)return
+    if(ch!==thisChannel)return
+    if(status==='SUBSCRIBED'){
+     subscribed=true;retry=0;setConnection('connected')
+     void track(motion.current.position).then(refreshPresence).catch(()=>{if(alive)setConnection('error')})
+    }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
+     subscribed=false
+     scheduleReconnect()
+    }
+   })
+  }
+  const onOnline=()=>{if(!subscribed)scheduleReconnect()}
+  const onVisibility=()=>{if(document.visibilityState==='visible'&&!subscribed)scheduleReconnect()}
+  setupChannel()
+  window.addEventListener('online',onOnline)
+  document.addEventListener('visibilitychange',onVisibility)
+  return()=>{
+   alive=false
+   if(reconnectTimer!==null){window.clearTimeout(reconnectTimer);reconnectTimer=null}
+   window.removeEventListener('online',onOnline)
+   document.removeEventListener('visibilitychange',onVisibility)
+   if(ch)void supabase!.removeChannel(ch)
+   channel.current=null
+  }
  },[identity,outfit,room])
  useEffect(()=>{entries('chat').then(setMessages).catch(()=>notify('Could not load chat'));if(identity)entries('player:settings').then(a=>{const e=a.find(x=>x.author===identity);if(e){setOutfit(String(e.data.outfit));writeLocal('outfit:'+identity,e.data.outfit)}}).catch(()=>notify('Could not load outfit'))},[identity])
  const send=async()=>{if(!message.trim())return;try{const e=await saveEntry('chat',identity,{text:message.trim().slice(0,300)});setMessages(m=>[e,...m]);motion.current.bubble=message.trim();if(bubbleTimer.current)clearTimeout(bubbleTimer.current);bubbleTimer.current=setTimeout(()=>{motion.current.bubble=''},5000);void channel.current?.send({type:'broadcast',event:'speech',payload:{identity,scene:sceneRef.current,text:message.trim()}});setMessage('');notify('Message sent')}catch{notify('Could not send message')}}

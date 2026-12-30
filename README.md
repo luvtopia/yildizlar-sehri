@@ -30,6 +30,8 @@ Run `supabase/schema.sql` once in the Supabase SQL Editor. It defines the activi
 
 The town presence channel broadcasts movement, emotes, and speech; activity table changes synchronize garden, chat, letters, library notes, scores, discoveries, outfit settings, and café track metadata. Arcade multiplayer uses a game-specific broadcast channel. Only one active client per player name is supported: clients identifying as the same player are filtered as self and will not see each other. A successful build or local preview does not verify connectivity, policies, Storage, or Realtime against your live Supabase project.
 
+When a browser loses connectivity, the client keeps the last known partner position, shows the reconnecting state, and retries the Realtime channel with increasing delays. It also retries immediately after the browser reconnects or becomes active again. Movement broadcasts run every 50 ms while the channel is healthy.
+
 ## Publish on GitHub Pages
 
 1. Push the project source files, including the `.github` directory, to the `main` branch.

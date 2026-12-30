@@ -21,7 +21,7 @@ export function TownCanvas({motion,onEnter}:{motion:React.RefObject<Motion>;onEn
      const n=Math.max(1,Math.hypot(dx,dy)),vx=(dx+dy)*.707/n*dt*.0027,vy=(dy-dx)*.707/n*dt*.0027
      if(canWalk(m.position.x+vx,m.position.y))m.position.x+=vx
      if(canWalk(m.position.x,m.position.y+vy))m.position.y+=vy
-     if(t-send>100){m.onMove?.({...m.position});send=t}
+     if(t-send>50){m.onMove?.({...m.position});send=t}
     }
    }
    if(t>nextGoal){goal={x:Math.max(1,Math.min(28,bubu.x+(Math.random()-.5)*5)),y:Math.max(1,Math.min(28,bubu.y+(Math.random()-.5)*5))};nextGoal=t+2500+Math.random()*4000}

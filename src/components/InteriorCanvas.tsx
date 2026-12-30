@@ -101,7 +101,7 @@ export function InteriorCanvas({id,motion,onExit,onActivity,identity,notify}:{id
     if(dx||dy){m.moving=true;m.facing=dx?(dx<0?-1:1):dy<0?2:0;const n=Math.max(1,Math.hypot(dx,dy)),vx=(dx+dy)*.707/n*dt*.004,vy=(dy-dx)*.707/n*dt*.004
      if(free(m.position.x+vx,m.position.y))m.position.x+=vx
      if(free(m.position.x,m.position.y+vy))m.position.y+=vy
-     if(t-send>100){m.onMove?.({...m.position});send=t}
+     if(t-send>50){m.onMove?.({...m.position});send=t}
     }
    }
    const poly=(pts:Point[],col:string)=>{ctx.fillStyle=col;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill()}
