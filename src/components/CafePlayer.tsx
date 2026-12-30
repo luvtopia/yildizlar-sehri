@@ -17,7 +17,12 @@ export function PlayerProvider({identity,notify,children}:{identity:string;notif
  const audio=useRef<HTMLAudioElement>(null),current=useRef(state),list=useRef(tracks),identityRef=useRef(identity),notice=useRef(notify)
  const channel=useRef<ReturnType<NonNullable<typeof supabase>['channel']>|null>(null)
  identityRef.current=identity;notice.current=notify;list.current=tracks
- const accept=(s:Playback)=>{if(s&&s.version>current.current.version){current.current=s;setState(s)}}
+ const accept=(s:Playback)=>{
+  if(!s||s.version<current.current.version)return
+  const normalized={...s,at:Date.now()}
+  current.current=normalized
+  setState(normalized)
+ }
  useEffect(()=>{
   let alive=true
   const load=()=>{void entries('cafe:tracks').then(t=>{if(alive)setTracks(t)}).catch(()=>{if(alive)notice.current('Could not load café tracks')})
@@ -25,12 +30,16 @@ export function PlayerProvider({identity,notify,children}:{identity:string;notif
   load();window.addEventListener('town-update',load)
   if(supabase&&identity){
    const ch=supabase.channel('town-cafe-player');channel.current=ch
-   ch.on('broadcast',{event:'playback'},({payload})=>accept(payload as Playback)).subscribe()
+   ch.on('broadcast',{event:'playback'},({payload})=>accept(payload as Playback))
+    .on('broadcast',{event:'playback-request'},()=>{void ch.send({type:'broadcast',event:'playback',payload:current.current})})
+    .subscribe(status=>{
+     if(status==='SUBSCRIBED')void ch.send({type:'broadcast',event:'playback-request',payload:{identity}})
+    })
   }
   return()=>{alive=false;window.removeEventListener('town-update',load);if(channel.current){void supabase?.removeChannel(channel.current);channel.current=null}}
  },[identity])
  const commit=(patch:Partial<Playback>)=>{
-  const next={...current.current,...patch,version:Math.max(Date.now(),current.current.version+1)}
+  const next={...current.current,...patch,version:current.current.version+1}
   current.current=next;setState(next)
   void channel.current?.send({type:'broadcast',event:'playback',payload:next})
   void (async()=>{try{
@@ -84,6 +93,16 @@ export function PlayerProvider({identity,notify,children}:{identity:string;notif
   const timer=window.setInterval(()=>{if(!el.paused)sync()},1500)
   return()=>clearInterval(timer)
  },[src,state,volume])
+ useEffect(()=>{
+  const unlock=()=>{
+   const el=audio.current
+   if(!el||!src||!current.current.playing)return
+   void el.play().then(()=>setBlocked(false)).catch(()=>setBlocked(true))
+  }
+  window.addEventListener('pointerdown',unlock,{passive:true})
+  window.addEventListener('keydown',unlock)
+  return()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock)}
+ },[src])
  const enable=()=>{const el=audio.current;if(el&&src)void el.play().then(()=>setBlocked(false)).catch(()=>setBlocked(true))}
  const upload=async(f:File)=>{
   if(!f.name.toLowerCase().endsWith('.mp3')||f.size>20*1024*1024){notice.current('Choose an MP3 up to 20 MB');return}
