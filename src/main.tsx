@@ -105,7 +105,9 @@ function App(){
    if(status==='SUBSCRIBED'){
     setConnection('connected')
     void track(motion.current.position).then(refreshPresence).catch(()=>{if(alive)setConnection('error')})
-   }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){
+   }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){
+    if(alive){setConnection('connecting');setOnline(false);motion.current.remote=[]}
+   }else if(status==='CLOSED'){
     if(alive){setConnection('error');setOnline(false);motion.current.remote=[]}
    }
   })
@@ -161,7 +163,7 @@ function App(){
    <div className="game-left"><div className="game-title pixel-frame"><div className="title-star"><HudIcon name="star"/></div><div><strong>Yıldızlar Şehri</strong><small>Star Town</small></div></div>
    <div className="area-tag pixel-frame"><span>◆</span> {room?places.find(p=>p.id===room)?.name:"Town Square"}</div></div>
    <div className="game-right">
-    <div className="game-clock pixel-frame"><span className="phase-icon"><HudIcon name={ph.label==='Day'?'sun':'moon'}/></span><div><strong>{ph.label}</strong><small>{connection==='local'?'Local preview':connection==='misconfigured'?'Supabase setup incomplete':connection==='connecting'?'Connecting…':connection==='error'?'Supabase unavailable':online?'Partner online':'Connected · waiting for partner'}</small></div>
+    <div className="game-clock pixel-frame"><span className="phase-icon"><HudIcon name={ph.label==='Day'?'sun':'moon'}/></span><div><strong>{ph.label}</strong><small>{connection==='local'?'Local preview':connection==='misconfigured'?'Supabase setup incomplete':connection==='connecting'?'Connecting…':connection==='error'?'Realtime reconnecting':online?'Partner online':'Connected · waiting for partner'}</small></div>
      <button className="portrait" aria-label="Open character menu" onClick={()=>setProfileMenu(!profileMenu)}><HudIcon name="portrait" identity={identity}/></button>
     </div>
     {profileMenu&&<div className="profile-menu game-menu pixel-frame"><button onClick={logout}>Logout</button></div>}
