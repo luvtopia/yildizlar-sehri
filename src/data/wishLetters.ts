@@ -6,7 +6,7 @@ export const letterUnlock = (year: number, month: number) =>
   new Date(`${year}-${String(month).padStart(2, '0')}-01T00:00:00+03:00`)
 
 const letterTexts = [
-  { title: 'A little beginning', body: 'Write your January letter here' },
+  { title: 'Happy New Year!', body: 'Write your January letter here' },
   { title: 'A warm light', body: 'Write your February letter here.' },
   { title: 'The quiet sky', body: 'Write your March letter here.' },
   { title: 'A spring wish', body: 'Write your April letter here.' },
